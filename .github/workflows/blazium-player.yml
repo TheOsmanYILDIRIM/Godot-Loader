@@ -32,10 +32,13 @@ jobs:
           curl --fail --location --retry 2 -o /tmp/editor.zip https://github.com/blazium-games/blazium/releases/download/v0.9.125/BlaziumEditor_v0.9.125_android.zip
           echo "035e146190668d617d156b76ccc22b44b90672443ecd14f965df4b38d689dd36  /tmp/editor.zip" | sha256sum -c
           python3 blazium-player/prepare.py upstream /tmp/editor.zip
+      - uses: android-actions/setup-android@v3
       - name: Install Android build tooling
         run: |
           python3 -m pip install --user scons
-          sdkmanager "platforms;android-36" "build-tools;36.1.0" "ndk;29.0.14206865"
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$SDK"
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" "platforms;android-36" "build-tools;36.1.0" "ndk;29.0.14206865"
       - name: Build Android wrapper only, using the precompiled native editor
         working-directory: upstream/platform/android/java
         run: |
