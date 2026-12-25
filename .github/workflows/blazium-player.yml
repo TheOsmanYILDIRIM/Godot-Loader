@@ -1,0 +1,64 @@
+name: Blazium Project Player
+on:
+  workflow_dispatch:
+  push:
+    branches: [blazium-player]
+    paths: ['blazium-player/**', '.github/workflows/blazium-player.yml']
+permissions:
+  contents: read
+jobs:
+  player:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: blazium-games/blazium
+          ref: dd072e2ea678913ecc9615378b3c7d9ec79efad7
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify archive importer
+        run: |
+          mkdir -p /tmp/pt
+          javac -d /tmp/pt blazium-player/ProjectArchive.java blazium-player/ProjectArchiveTest.java
+          java -cp /tmp/pt app.blazium.editor.ProjectArchiveTest
+      - name: Get pinned official editor binary
+        run: |
+          curl --fail --location --retry 2 -o /tmp/editor.zip https://github.com/blazium-games/blazium/releases/download/v0.9.125/BlaziumEditor_v0.9.125_android.zip
+          echo "035e146190668d617d156b76ccc22b44b90672443ecd14f965df4b38d689dd36  /tmp/editor.zip" | sha256sum -c
+          python3 blazium-player/prepare.py upstream /tmp/editor.zip
+      - name: Install Android build tooling
+        run: |
+          python3 -m pip install --user scons
+          sdkmanager "platforms;android-36" "build-tools;36.1.0" "ndk;29.0.14206865"
+      - name: Build Android wrapper only, using the precompiled native editor
+        working-directory: upstream/platform/android/java
+        run: |
+          set -euo pipefail
+          ./gradlew :editor:assembleAndroidRelease -x :lib:compileGodotNativeLibsEditorReleaseArm64 -PdoNotStrip --no-daemon
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          APK=$(find editor/build/outputs/apk/android/release -name '*.apk' -type f -print -quit)
+          test -n "$APK"
+          cp "$APK" "$GITHUB_WORKSPACE/dist/Blazium-Player.apk"
+      - name: Verify signed APK and exact native library reuse
+        run: |
+          set -euo pipefail
+          APK=dist/Blazium-Player.apk
+          "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --verbose "$APK"
+          unzip -t "$APK" | tail -1
+          unzip -p "$APK" lib/arm64-v8a/libgodot_android.so > /tmp/apk-engine.so
+          cmp /tmp/apk-engine.so upstream/platform/android/java/lib/libs/tools/release/arm64-v8a/libgodot_android.so
+          "$ANDROID_HOME/build-tools/36.1.0/aapt" dump badging "$APK" > dist/badging.txt
+          grep -F 'app.blazium.player' dist/badging.txt
+          grep -F 'app.blazium.editor.PlayerActivity' dist/badging.txt
+          sha256sum "$APK" > dist/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Blazium-Player-ARM64
+          path: dist/
+          if-no-files-found: error
